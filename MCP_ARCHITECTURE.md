@@ -8,6 +8,8 @@ The existing mc_control allocator still pairs browser and agent seats. Browser p
 
 ## Release checks
 
+Set `MICRO_CHESS_PREVIEW` to the Netlify preview origin without a trailing slash to run `node scripts/test-mcp-browser.mjs` against a deployed build. This creates a private game and runs a short analysis on the preview. Leave the variable unset for local checks.
+
 After building, run `node scripts/test-mcp-browser.mjs --regression` with Chrome or Playwright Chromium installed. The script hosts the built site and handlers on loopback with a disposable database. It plays a browser versus MCP game through refresh and checkmate, then runs the website browser suite.
 
 Use Node 24 or newer, Bun and the existing linked Netlify project with Database enabled. Run `bun install --frozen-lockfile`, `bun run test` and `bun run build`. Follow [deployment instructions](DEPLOY.md). Deploy the two new SQL migrations in order with the functions and website. A static dist upload alone cannot run MCP. Keep the packaged Stockfish 10 JS and WASM files in netlify.toml. The Node runtime must allow a bounded child process using process.execPath and PostgreSQL connections. Verify get_engine_info and an opponent move on a preview before promotion.

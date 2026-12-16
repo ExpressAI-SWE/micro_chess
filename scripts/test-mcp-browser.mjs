@@ -10,9 +10,12 @@ import { handle as multiplayer } from '../netlify/edge-functions/multiplayer.js'
 import agent from '../netlify/functions/agent-room.mjs';
 import mcp from '../netlify/server/index.mjs';
 
-const db = new NetlifyDB({logger:()=>{}});
-process.env.NETLIFY_DB_URL = await db.start();
-const edgeDatabase = getDatabase({connectionString:process.env.NETLIFY_DB_URL});
+const preview = process.env.MICRO_CHESS_PREVIEW;
+if (preview && !/^https:\/\/[a-z0-9-]+--micro-chess\.netlify\.app$/.test(preview)) {
+  throw new Error('Expected a Micro Chess Netlify preview origin');
+}
+const db = preview ? null : new NetlifyDB({logger:()=>{}});
+let edgeDatabase;
 const context = {ip:'127.0.0.1'};
 const server = createServer(async (req,res)=>{
   try {
@@ -42,11 +45,15 @@ const server = createServer(async (req,res)=>{
     res.writeHead(500).end();
   }
 });
-let browser, base;
+let browser, base = preview;
 try {
-  await db.applyMigrations('netlify/database/migrations');
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  base = 'http://127.0.0.1:'+server.address().port;
+  if (db) {
+    process.env.NETLIFY_DB_URL = await db.start();
+    edgeDatabase = getDatabase({connectionString:process.env.NETLIFY_DB_URL});
+    await db.applyMigrations('netlify/database/migrations');
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    base = 'http://127.0.0.1:'+server.address().port;
+  }
   const channel = process.env.MICRO_CHESS_BROWSER_CHANNEL || (existsSync(chromium.executablePath()) ? undefined : 'chrome');
   browser = await chromium.launch({headless:true,channel});
   const page = await browser.newPage({serviceWorkers:'block'});
@@ -90,7 +97,9 @@ try {
   }
 } finally {
   await browser?.close();
-  await new Promise(resolve=>server.close(resolve));
-  await Promise.all([closePool(),edgeDatabase.pool.end()]);
-  await db.stop();
+  if (db) {
+    await new Promise(resolve=>server.close(resolve));
+    await Promise.all([closePool(),edgeDatabase?.pool.end()]);
+    await db.stop();
+  }
 }
