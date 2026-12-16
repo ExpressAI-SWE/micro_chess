@@ -22,6 +22,8 @@ Open http://localhost:8888/online.html in two separate browser profiles/contexts
 
 ## Hosting
 
+The Netlify project tracks [ExpressAI-SWE/micro_chess](https://github.com/ExpressAI-SWE/micro_chess) on `main`. After a repository transfer, verify the repository path and the Netlify GitHub App's access in the destination organization. A successful webhook ping confirms event delivery only. Confirm checkout by building a PR preview before publishing.
+
 For [Micro Chess MCP](MCP.md), include Netlify Server at `/mcp` and the Node function at `/api/agent-room`, the Stockfish assets and both MCP migrations. Follow [the MCP release checks](MCP_ARCHITECTURE.md). The WebRTC traffic and heartbeat guarantees below apply to browser pairs only. Rooms with an MCP seat use authenticated HTTP updates and persist moves in PostgreSQL.
 
 `netlify.toml` publishes only the explicit static allowlist in `dist/`. Source, migrations, credentials and local database files are excluded. Do not publish the repository root. Normal API requests use the JavaScript Edge Function at `/api/multiplayer/*`; the scheduled JavaScript Function only removes expired temporary records.
