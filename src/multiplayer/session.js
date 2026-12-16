@@ -48,7 +48,8 @@ export class MultiplayerSession {
     if (!this.session.gameId) {
       this.state='matchmaking'; this.pollQueue(); return true;
     }
-    if (saved.result) { this.result=saved.result; this.setState('error'); this.setState('finishing','Finishing game…'); await this.finalize(); }
+    if (this.session.agent) { this.setState('reconnecting'); await this.connect(); }
+    else if (saved.result) { this.result=saved.result; this.setState('error'); this.setState('finishing','Finishing game…'); await this.finalize(); }
     else if (!this.session.opponentId) { this.state='waiting'; this.emit(); this.pollWaiting(); }
     else { await this.reconnect(); }
     return true;
@@ -93,7 +94,11 @@ export class MultiplayerSession {
       if (this.disposed) return;
       Object.assign(this.session,response);
       if (response.status==='expired') throw new Error('Room expired');
-      if (response.opponentId) { await this.connect(); return; }
+      if (response.opponentId) {
+        if (response.agent) await this.save();
+        await this.connect();
+        return;
+      }
       this.pollTimer=setTimeout(()=>this.pollWaiting(),this.timing.poll*2);
     } catch(error) { this.fail(error); }
   }
@@ -102,6 +107,11 @@ export class MultiplayerSession {
     clearTimeout(this.pollTimer); this.peer?.close(); this.hello=false; this.ready=false; this.pending=null;
     this.setState('signaling','Opponent joined. Connecting…');
     const epoch=++this.epoch;
+    if (this.session.agent) {
+      this.setState('connecting');
+      this.setState('handshaking');
+      return this.syncAgent();
+    }
     this.peer=new this.Peer(this.session,{
       onOpen:()=>this.enqueue(()=>this.open(),epoch),
       onMessage:data=>this.enqueue(()=>this.receive(data),epoch),
@@ -110,6 +120,35 @@ export class MultiplayerSession {
     },this.timing);
     this.setState('connecting','Connecting…');
     await this.peer.start();
+  }
+  async syncAgent(tool='get_game_state',move) {
+    clearTimeout(this.pollTimer);
+    const epoch=this.epoch;
+    const data=await this.api('agent-room',this.session,{tool,move,ply:this.history.length});
+    if (this.disposed || epoch!==this.epoch || !this.session) return;
+    const changed=this.history.length!==data.moves.length;
+    for (const uci of data.moves.slice(this.history.length)) {
+      const played=applyUci(this.game,uci);
+      const item={uci,san:played.san};
+      this.history.push(item);
+      item.digest=await positionDigest(this.game,this.history);
+    }
+    this.ack=this.history.length;
+    this.pending=null;
+    const offer=data.draw_offer ? (data.draw_offer===data.color?'self':'opponent') : null;
+    const refresh=changed || this.drawOffer!==offer || tool!=='get_game_state';
+    this.drawOffer=offer;
+    if (this.state==='handshaking') this.setState('active','Connected to an AI agent.');
+    if (data.status==='completed') {
+      this.result={'1-0':'white_won','0-1':'black_won','1/2-1/2':'draw'}[data.result];
+      this.setState('finishing');
+      await this.clear();
+      this.setState('finished',data.reason);
+      return;
+    }
+    if (changed) await this.save();
+    if (refresh) this.emit();
+    if (!this.disposed) this.pollTimer=setTimeout(()=>this.enqueue(()=>this.syncAgent()),3000);
   }
   enqueue(fn,epoch=this.epoch) {
     this.serial=this.serial.then(()=>{ if(!this.disposed && epoch===this.epoch) return fn(); }).catch(error=>this.fail(error));
@@ -150,6 +189,10 @@ export class MultiplayerSession {
   async move(from,to,promotion) {
     if(!this.snapshot().canMove) return false;
     this.pending={processing:true}; this.emit();
+    if (this.session.agent) {
+      await this.enqueue(()=>this.syncAgent('make_move',from+to+(promotion || '')));
+      return this.state!=='error';
+    }
     try {
       if(this.history.length>=LIMITS.moves) throw new Error('This game has reached the move limit.');
       const uci=from+to+(promotion || '');
@@ -243,6 +286,7 @@ export class MultiplayerSession {
   }
   draw(action) {
     if(this.state!=='active' || this.pending) return;
+    if(this.session.agent) return this.enqueue(()=>this.syncAgent(action+'_draw'));
     if(action==='offer') { this.drawOffer='self'; this.send(TYPE.DRAW_OFFER); }
     if(action==='decline' && this.drawOffer==='opponent') { this.drawOffer=null; this.send(TYPE.DRAW_DECLINE); }
     if(action==='accept' && this.drawOffer==='opponent') { this.send(TYPE.DRAW_ACCEPT); this.expectedResult='draw'; this.proposeEnd('draw'); }
@@ -250,6 +294,7 @@ export class MultiplayerSession {
   }
   resign() {
     if(this.state!=='active' || this.pending) return;
+    if(this.session.agent) return this.enqueue(()=>this.syncAgent('resign_game'));
     this.resignation=true; this.send(TYPE.RESIGN); this.expectedResult=lose(this.session.color); this.proposeEnd(this.expectedResult);
   }
   tick() {

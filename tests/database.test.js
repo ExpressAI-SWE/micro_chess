@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { NetlifyDB } from '@netlify/database-dev';
 import { newIdentity } from '../src/multiplayer/client.js';
 import { handle } from '../netlify/edge-functions/multiplayer.js';
+import { multi, roomAction } from '../mcp/multi.mjs';
+import { MultiplayerSession } from '../src/multiplayer/session.js';
 
 const db=new NetlifyDB({logger:()=>{}});
 before(async()=>{await db.start();await db.applyMigrations('netlify/database/migrations');});
@@ -17,6 +19,48 @@ async function pair() {
   const a=newIdentity(),b=newIdentity();Object.assign(a,await call('room',a));Object.assign(b,await call('join',b,{roomId:a.roomId}));
   Object.assign(a,await call('status',a));return {a,b};
 }
+test('browser joins a black agent, synchronizes the game and receives checkmate',async t=>{
+  const agent='a'.repeat(64);
+  const {game_id}=await multi(db,'create_room',{color:'black'},agent);
+  const human=newIdentity();
+  Object.assign(human,await call('join',human,{roomId:game_id}));
+  assert.equal(human.color,'w');
+  assert.equal(human.agent,true);
+  const session=new MultiplayerSession(()=>{},{
+    storage:{save:async()=>{}},
+    api:(_,player,args)=>roomAction(db,args.tool,args,player.sessionToken,game_id,player)
+  });
+  t.after(()=>session.dispose());
+  session.state='joining';
+  session.session=human;
+  await session.acceptRoom(human);
+  await assert.rejects(roomAction(db,'make_move',{move:'e2e4',ply:0},'fake',game_id,human));
+  await session.move('f2','f3');
+  const play=(move,ply)=>multi(db,'make_move',{game_id,move,ply},agent);
+  await assert.rejects(play('e7e4',1),/Illegal/);
+  await play('e7e5',1);
+  assert.equal((await play('e7e5',1)).moves.length,2);
+  await session.syncAgent();
+  await session.move('g2','g4');
+  assert.equal((await play('d8h4',3)).reason,'checkmate');
+  await session.syncAgent();
+  assert.equal(session.result,'black_won');
+  assert.equal(session.state,'finished');
+});
+test('agent matchmaking shares browser queue, supports draw agreement',async()=>{
+  const agent='b'.repeat(64);
+  const ticket=await multi(db,'find_match',{},agent);
+  assert.match(ticket.game_id,/^queue-/);
+  const human=newIdentity();
+  Object.assign(human,await call('matchmaking',human));
+  assert.equal(human.agent,true);
+  const {game_id}=await multi(db,'get_game_state',{game_id:ticket.game_id},agent);
+  assert.equal(game_id,human.roomId);
+  await multi(db,'offer_draw',{game_id},agent);
+  await assert.rejects(multi(db,'accept_draw',{game_id},agent));
+  const end=await roomAction(db,'accept_draw',{},human.sessionToken,game_id,human);
+  assert.equal(end.result,'1/2-1/2');
+});
 test('create, atomic join race, duplicate join and invalid code',async()=>{
   const a=newIdentity();Object.assign(a,await call('room',a));
   const b=newIdentity(),c=newIdentity();

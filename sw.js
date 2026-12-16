@@ -1,4 +1,4 @@
-const CACHE_NAME = 'micro-chess-v11';
+const CACHE_NAME = 'micro-chess-v12';
 const PRECACHE_URLS = [
   '/',
   '/index.html',

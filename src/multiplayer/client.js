@@ -13,7 +13,7 @@ export async function control(action, session, payload = {}, signal) {
   if (signal?.aborted) abort();
   const timer = setTimeout(abort,15000);
   try {
-    const response = await fetch('/api/multiplayer/'+action, {
+    const response = await fetch(action==='agent-room'?'/api/agent-room':'/api/multiplayer/'+action, {
       method: get ? 'GET':'POST', cache:'no-store', signal:timeout.signal,
       headers:get ? { 'X-Microchess-Session':JSON.stringify(body) } : { 'Content-Type':'application/json' },
       ...(get ? {} : { body:JSON.stringify(body) }),

@@ -18,7 +18,13 @@ async function player(path='/online.html',init) {
 }
 async function state(page) { return page.evaluate(()=>JSON.parse(window.render_game_to_text())); }
 async function wait(page,wanted) {
-  await page.waitForFunction(wanted=>window.render_game_to_text && JSON.parse(window.render_game_to_text()).state===wanted,wanted,{timeout:60000});
+  try {
+    await page.waitForFunction(wanted=>window.render_game_to_text && JSON.parse(window.render_game_to_text()).state===wanted,wanted,{timeout:60000});
+  } catch (error) {
+    const view=await state(page);
+    console.error('Expected',wanted,'received',view.state,view.message);
+    throw error;
+  }
 }
 async function move(page,from,to) {
   await page.locator(`[data-square="${from}"]`).click();await page.locator(`[data-square="${to}"]`).click();
