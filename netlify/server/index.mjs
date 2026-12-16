@@ -23,11 +23,12 @@ const prompts = {
   analyze_player:'Ask for the human color, create a private room as the opposite color and share only the room code and online.html link. Play independently. After completion verify history, analyze all pages and coach the human with concrete examples and three practice goals.'
 };
 
-function serverFor(run) {
+function serverFor(run, client) {
   const server = new McpServer({name:'Micro Chess MCP',version:'1.0.0'},{instructions:loop});
   function tool(name,description,shape=game) {
     server.registerTool(name,{description,inputSchema:z.strictObject(shape)},async (args,extra)=>{
       try {
+        if (name !== 'get_engine_info') await checkGameLimit(run,client);
         const data = await invoke(name,args,run,extra.signal);
         return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};
       } catch (error) {
@@ -73,27 +74,49 @@ function serverFor(run) {
   return server;
 }
 
+// Discovery and UCI identification remain available while PostgreSQL is waking up.
+// Keep the per-instance window bounded even with many distinct source addresses.
+const requests = new Map();
+let windowMinute;
+function allowRequest(client) {
+  const minute = Math.floor(Date.now()/60000);
+  if (minute !== windowMinute) {
+    requests.clear();
+    windowMinute = minute;
+  }
+  const hits = requests.get(client) || 0;
+  if (hits >= 120 || (!hits && requests.size >= 10000)) return false;
+  requests.set(client,hits+1);
+  return true;
+}
+
+async function checkGameLimit(run,client) {
+  let allowed;
+  try {
+    allowed = await run(async db => {
+      const {rows:[row]} = await db.query(`INSERT INTO mcp_requests AS r VALUES($1,date_trunc('minute',now()),1)
+        ON CONFLICT(client) DO UPDATE SET minute=excluded.minute,
+        hits=CASE WHEN r.minute=excluded.minute THEN r.hits+1 ELSE 1 END RETURNING hits`,[client]);
+      return row.hits <= 120;
+    });
+  } catch (error) {
+    const code = !process.env.NETLIFY_DB_URL ? 'DATABASE_UNCONFIGURED'
+      : error.code === '42P01' ? 'MIGRATIONS_PENDING' : 'DATABASE_UNAVAILABLE';
+    console.error('MCP database error',code,error.code);
+    throw new GameError('Game storage unavailable: '+code);
+  }
+  if (!allowed) throw new GameError('Too many requests. Retry in one minute.');
+}
+
 export async function handle(request, context, run=transaction) {
   const origin = request.headers.get('origin');
   if (origin && origin !== new URL(request.url).origin) return new Response(null,{status:403});
   if (request.method !== 'POST') return new Response(null,{status:405,headers:{Allow:'POST'}});
   const limit = 16384;
   if (Number(request.headers.get('content-length')) > limit) return new Response(null,{status:413});
-  try {
-    const allowed = await run(async db => {
-      const {rows:[row]} = await db.query(`INSERT INTO mcp_requests AS r VALUES($1,date_trunc('minute',now()),1)
-        ON CONFLICT(client) DO UPDATE SET minute=excluded.minute,
-        hits=CASE WHEN r.minute=excluded.minute THEN r.hits+1 ELSE 1 END RETURNING hits`,[hash(context.ip || 'unknown')]);
-      return row.hits <= 120;
-    });
-    if (!allowed) return new Response(null,{status:429,headers:{'Retry-After':'60'}});
-  } catch (error) {
-    const code = !process.env.NETLIFY_DB_URL ? 'DATABASE_UNCONFIGURED'
-      : error.code === '42P01' ? 'MIGRATIONS_PENDING' : 'DATABASE_UNAVAILABLE';
-    console.error('MCP database error',code,error.code);
-    return Response.json({error:code},{status:503,headers:{'Retry-After':'30'}});
-  }
-  const server = serverFor(run);
+  const client = hash(context.ip || 'unknown');
+  if (!allowRequest(client)) return new Response(null,{status:429,headers:{'Retry-After':'60'}});
+  const server = serverFor(run,client);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator:undefined, enableJsonResponse:true, maxRequestBodySize:limit
   });

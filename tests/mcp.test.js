@@ -61,6 +61,20 @@ test('replay supports castling, en passant and underpromotion',()=>{
   assert.equal(board('a2a4 h7h5 a4a5 h5h4 a5a6 h4h3 a6b7 h3g2 b7a8n').get('a8').type,'n');
 });
 
+test('discovery works without storage and game calls fail closed',async()=>{
+  const rpc = async (method,params) => {
+    const request = new Request('https://example.com/mcp',{method:'POST',
+      headers:{'content-type':'application/json',accept:'application/json, text/event-stream'},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+    const response = await handle(request,{ip:'offline'},async()=>{throw new Error('offline')});
+    return (await response.json()).result;
+  };
+  assert.ok((await rpc('tools/list',{})).tools.length);
+  const failed = await rpc('tools/call',{name:'create_room',arguments:{}});
+  assert.equal(failed.isError,true);
+  assert.match(failed.content[0].text,/storage unavailable/);
+});
+
 test('HTTP boundary rejects cross-origin and oversized requests',async()=>{
   for (const [headers,status] of [[{origin:'https://other.example'},403],[{'content-length':'20000'},413]]) {
     assert.equal((await handle(new Request('https://example.com/mcp',{method:'POST',headers}),{})).status,status);
