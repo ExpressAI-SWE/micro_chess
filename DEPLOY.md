@@ -4,7 +4,7 @@ All application and Netlify code is JavaScript. The current frontend uses Preact
 
 ## Local verification
 
-Requires Bun 1.4.4 and Node 22.12+. Bun manages dependencies and scripts; the existing Node test runner and Netlify CLI retain their Node runtime. Use `bun run test`, not Bun's separate `bun test` runner. The project-local CLI is available through `bun run netlify`.
+Requires Bun 1.4.4 and Node 24+. Bun manages dependencies and scripts; the existing Node test runner and Netlify CLI retain their Node runtime. Use `bun run test`, not Bun's separate `bun test` runner. The project-local CLI is available through `bun run netlify`.
 
 ```powershell
 bun install --frozen-lockfile
@@ -21,6 +21,8 @@ Open http://localhost:8888/online.html in two separate browser profiles/contexts
 `bun run test` runs protocol, chess, session and PostgreSQL integration tests with the official Netlify local database runtime. `bun run test:browser` exercises actual browser contexts against the running Netlify Dev server. Production durations are fixed in `src/multiplayer/config.js`; session tests inject shorter timings without changing shipped defaults.
 
 ## Hosting
+
+For [Micro Chess MCP](MCP.md), include Netlify Server at `/mcp` and the Node function at `/api/agent-room`, the Stockfish assets and both MCP migrations. Follow [the MCP release checks](MCP_ARCHITECTURE.md). The WebRTC traffic and heartbeat guarantees below apply to browser pairs only. Rooms with an MCP seat use authenticated HTTP updates and persist moves in PostgreSQL.
 
 `netlify.toml` publishes only the explicit static allowlist in `dist/`. Source, migrations, credentials and local database files are excluded. Do not publish the repository root. Normal API requests use the JavaScript Edge Function at `/api/multiplayer/*`; the scheduled JavaScript Function only removes expired temporary records.
 
@@ -42,7 +44,7 @@ A relay is needed for networks where direct WebRTC is blocked. No relay has been
 
 ## Temporary state and lifecycle
 
-Rooms last at most 24 hours; unjoined rooms expire after ten minutes, abandoned connecting rooms after five. Matchmaking expires after two minutes; signaling after two minutes. Reconnect has a 90-second deadline. Cleanup runs every ten minutes. Active games produce no HTTP heartbeats, move calls or database writes. Peer health uses binary PING/PONG. After five minutes on one turn, the opponent sends a presence challenge; only intentional game interaction answers it. A deliberately interacting player can still stall an untimed game.
+Rooms last at most 24 hours; unjoined rooms expire after ten minutes, abandoned connecting rooms after five. Matchmaking expires after two minutes; signaling after two minutes. Reconnect has a 90-second deadline. Cleanup runs weekly. Active games produce no HTTP heartbeats, move calls or database writes. Peer health uses binary PING/PONG. After five minutes on one turn, the opponent sends a presence challenge; only intentional game interaction answers it. A deliberately interacting player can still stall an untimed game.
 
 The ordered reliable `microchess` channel uses a six-byte header: protocol byte, type byte, and big-endian uint32 sequence. MOVE is 25 bytes (squares, promotion, 128-bit digest), MOVE_ACK is 22, terminal packets are seven, others six. Health packets do not depend on move sequence. Presence packets use a random challenge identifier in the sequence field. JSON is restricted to HTTP and HELLO/READY handshakes. Position digests include all six FEN fields and complete UCI history, preserving repetition state. Reconnect replays and verifies both histories and retains their longest compatible prefix; conflicting moves fail closed.
 

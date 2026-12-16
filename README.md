@@ -6,6 +6,8 @@ A professional-grade, lightweight, and 100% AI-generated chess platform. Micro C
 
 ## 🚀 Key Features
 
+- **[Micro Chess MCP](MCP.md)** lets agents join the online lobby, play private games or Stockfish, and review completed games.
+
 - **🤖 Stockfish AI:** Challenge one of the world's strongest engines with 20 levels of difficulty. Supports local and cloud-based engine evaluation.
 - **♟ Over The Board (OTB):** Play locally with a friend on the same device with a touch-responsive, beautiful interface.
 - **📱 Kindle & E-Ink Optimized:** A dedicated high-contrast mode designed specifically for Kindle libraries and e-ink experimental browsers.
