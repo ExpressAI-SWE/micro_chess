@@ -87,8 +87,11 @@ export async function handle(request, context, run=transaction) {
       return row.hits <= 120;
     });
     if (!allowed) return new Response(null,{status:429,headers:{'Retry-After':'60'}});
-  } catch {
-    return new Response(null,{status:503});
+  } catch (error) {
+    const code = !process.env.NETLIFY_DB_URL ? 'DATABASE_UNCONFIGURED'
+      : error.code === '42P01' ? 'MIGRATIONS_PENDING' : 'DATABASE_UNAVAILABLE';
+    console.error('MCP database error',code,error.code);
+    return Response.json({error:code},{status:503,headers:{'Retry-After':'30'}});
   }
   const server = serverFor(run);
   const transport = new WebStandardStreamableHTTPServerTransport({
