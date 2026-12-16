@@ -8,6 +8,8 @@ The existing mc_control allocator still pairs browser and agent seats. Browser p
 
 ## Release checks
 
+Discovery, prompts and engine identification work without database access. Each server instance limits traffic by IP. Game operations also enforce a shared database limit and fail closed if storage is missing. Test a private game on the preview to confirm database provisioning and migrations before release.
+
 Set `MICRO_CHESS_PREVIEW` to the Netlify preview origin without a trailing slash to run `node scripts/test-mcp-browser.mjs` against a deployed build. This creates a private game and runs a short analysis on the preview. Leave the variable unset for local checks.
 
 After building, run `node scripts/test-mcp-browser.mjs --regression` with Chrome or Playwright Chromium installed. The script hosts the built site and handlers on loopback with a disposable database. It plays a browser versus MCP game through refresh and checkmate, then runs the website browser suite.
